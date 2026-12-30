@@ -16,11 +16,11 @@ const E = () => M.E;
 
 // --- Escenario 3D compartido ---------------------------------------------------
 const lienzo = document.createElement("canvas"); lienzo.setAttribute("role", "img");
-let motor = null, falla3d = false, ini = 0, tPausa = 0, pausado = false, lento = false, visible = true, girado = false, inercia = 0, arrastre = null, cuadro = 0, mueveSolo = false;
+let motor = null, falla3d = "", ini = 0, tPausa = 0, pausado = false, lento = false, visible = true, girado = false, inercia = 0, arrastre = null, cuadro = 0, mueveSolo = false;
 const minis = new Map();
 function iniciar3d() {
-  try { motor = crearMotor(lienzo); } catch (e) { console.error(e); motor = null; }
-  falla3d = !motor; if (!motor) return;
+  let motivo = "este navegador no tiene WebGL activo"; try { motor = crearMotor(lienzo); } catch (e) { console.error(e); motor = null; motivo = "error al preparar el dibujo: " + e.message; }
+  falla3d = motor ? "" : motivo; if (!motor) return;
   lienzo.addEventListener("webglcontextlost", (e) => { e.preventDefault(); cancelAnimationFrame(cuadro); cuadro = 0; });
   lienzo.addEventListener("webglcontextrestored", () => { motor.preparar(); montar(); });
   lienzo.addEventListener("pointerdown", (e) => { arrastre = { x: e.clientX, y: e.clientY, az: motor.e.az, v: 0, t: e.timeStamp, mov: 0 }; inercia = 0; try { lienzo.setPointerCapture(e.pointerId); } catch (_) { /* puntero ya suelto */ } });
@@ -49,7 +49,7 @@ function bucle(ahora) {
 const pide = () => { if (!cuadro && motor) cuadro = requestAnimationFrame(bucle); };
 const zonasDe = (ex) => { const z = {}; ex.otros.forEach((o) => { z[o] = 0.38; }); z[ex.musculo] = 1; return z; };
 function escenario(clave, { anim, zonas, baja, texto = "Gira con el dedo", solo = false, como = "" }) {
-  return `<div class="esc ${baja ? "baja" : ""}" data-clave="${esc(clave)}" data-anim="${esc(anim)}" data-zonas='${JSON.stringify(zonas)}' data-solo="${solo ? 1 : ""}">${(girado || como) && texto === "Gira con el dedo" ? "" : `<span class="pista">${texto}</span>`}${solo ? "" : `<div class="ctl">${como ? `<button data-a="comoHacer" data-id="${esc(como)}">Cómo se hace</button>` : ""}<button data-a="lento" aria-pressed="${lento}">${lento ? "Normal" : "Lento"}</button><button data-a="pausa" aria-label="${pausado ? "Reproducir" : "Pausar"}">${ic(pausado ? "play" : "pausa")}</button></div>`}</div>`;
+  return `<div class="esc ${baja ? "baja" : ""}" data-clave="${esc(clave)}" data-anim="${esc(anim)}" data-zonas='${JSON.stringify(zonas)}' data-solo="${solo ? 1 : ""}">${falla3d || (girado || como) && texto === "Gira con el dedo" ? "" : `<span class="pista">${texto}</span>`}${solo ? "" : `<div class="ctl">${como ? `<button data-a="comoHacer" data-id="${esc(como)}">Cómo se hace</button>` : ""}${falla3d ? "" : `<button data-a="lento" aria-pressed="${lento}">${lento ? "Normal" : "Lento"}</button><button data-a="pausa" aria-label="${pausado ? "Reproducir" : "Pausar"}">${ic(pausado ? "play" : "pausa")}</button>`}</div>`}</div>`;
 }
 let claveEsc = "";
 function montar() { // el único lienzo se muda a la vista de arriba
@@ -262,7 +262,8 @@ const vMeta = () => { const op = M.metas(), p = E().perfil, m = E().dieta.meta, 
 const camposPerfil = (p) => `<label class="campo"><span>Estatura (cm)</span><input id="pE" data-in="perfil" data-c="estatura" inputmode="numeric" value="${p.estatura ?? ""}"></label><label class="campo"><span>Edad</span><input id="pA" data-in="perfil" data-c="edad" inputmode="numeric" value="${p.edad ?? ""}"></label><label class="campo"><span>Fórmula para</span><select id="pK" data-in="perfil" data-c="calculo"><option value="">Elegir</option><option value="h" ${p.calculo === "h" ? "selected" : ""}>Hombre</option><option value="m" ${p.calculo === "m" ? "selected" : ""}>Mujer</option></select></label>`;
 
 // --- Más -----------------------------------------------------------------------------
-let fijo = null;
+let fijo = null, sinRed = null; // sinRed: null revisando, true guardada para abrir sin internet
+async function revisaSinRed() { try { const r = await navigator.serviceWorker.ready, k = (await caches.keys()).filter((x) => x.startsWith("gym-")); let n = 0; for (const x of k) n = Math.max(n, (await (await caches.open(x)).keys()).length); sinRed = !!r.active && n >= 15; } catch (e) { sinRed = false; } if (tab === "mas" && !$("#hoja").open) pintaTodo(); }
 function vMas() {
   const a = E().ajustes, p = E().perfil, w = M.pesoActual(), ok = M.salud.idb || M.salud.local;
   const seg = (c, ops) => `<div class="seg">${ops.map(([v, t]) => `<button data-a="ajuste" data-c="${c}" data-v="${v}" aria-pressed="${String(a[c]) === String(v)}">${t}</button>`).join("")}</div>`;
@@ -275,6 +276,7 @@ function vMas() {
   <section><h2>Apariencia</h2>${seg("tema", [["auto", "Automática"], ["claro", "Clara"], ["oscuro", "Oscura"]])}</section>
   <section><h2>Sonido al terminar el descanso</h2>${seg("sonido", [["true", "Encendido"], ["false", "Apagado"]])}</section>
   ${!enClaude ? '<section><h2>Ponerla en tu pantalla de inicio</h2><ol class="pasos"><li>Abre esta página en Safari.</li><li>Toca Compartir y luego Agregar a inicio.</li><li>Ábrela desde el ícono. Ya funciona sin internet.</li></ol></section>' : ""}
+  <section><h2>Estado</h2><ul class="regs">${!enClaude ? `<li><div class="r"><span>Abrir sin internet</span><b>${sinRed ? "Listo" : sinRed === false ? "No disponible" : "Preparando"}</b></div></li>` : ""}<li><div class="r"><span>Ejercicios en 3D${falla3d ? `<small>${esc(falla3d)}</small>` : ""}</span><b>${falla3d ? "No disponible" : "Listo"}</b></div></li><li><div class="r"><span>Guardado en el teléfono</span><b>${ok ? "Listo" : "No disponible"}</b></div></li></ul></section>
   <button class="btn ancho mal" data-a="borrarTodo">Borrar todos mis datos</button></div>`;
 }
 const vImporta = () => `<div class="cuerpo">${titulo("Abrir respaldo", "Reemplaza lo que hay ahora. Lo actual se guarda por si quieres deshacer.")}<label class="campo"><span>Elige el archivo</span><input id="arch" data-in="archivo" type="file" accept=".json,application/json,text/plain" style="padding:12px"></label><form data-f="pega" style="display:grid;gap:12px"><label class="campo"><span>O pega el texto del respaldo</span><textarea id="txtR" name="t" autocomplete="off" spellcheck="false"></textarea></label><button class="btn ancho">Abrir texto</button></form></div>`;
@@ -409,7 +411,7 @@ async function arranca() {
   M.cuandoGuarde((f) => subirLuego(f));
   if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((v) => { fijo = v; }).catch(() => {});
   if (enClaude) { if (await abrirNube()) { if (!E().listo) copiasNube = await copias().catch(() => []); if (tab === "hoy" || tab === "mas") if (!$("#hoja").open) pintaTodo(); } }
-  else if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch((e) => console.warn("Sin modo sin conexión:", e));
+  else if ("serviceWorker" in navigator && location.protocol.startsWith("http")) { navigator.serviceWorker.register("sw.js").catch((e) => { console.warn("Sin modo sin conexión:", e); sinRed = false; }); revisaSinRed(); }
 }
 arranca().catch((e) => { console.error(e); $("#app").innerHTML = '<div class="cuerpo"><div class="vacio">La app no pudo abrir. Cierra y vuelve a entrar; tus datos siguen guardados.</div></div>'; });
 export { A, F };
