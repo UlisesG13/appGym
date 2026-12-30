@@ -5,7 +5,7 @@ const col = (c) => ({ doc: (i) => doc(c + "/" + i), get: async () => ({ docs: [.
 const w = navegador({ claude: { use: async (n) => (n === "db" ? { doc, collection: col } : n === "downloads" ? { save: async (x) => { baja = x; } } : null) } });
 const M = await import("../js/estado.js"), N = await import("../js/nube.js"); await import("../js/app.js"); await espera(60); const clic = (s) => { const b = w.document.querySelector(s); assert.ok(b, s); b.click(); };
 test("la copia en la cuenta es opcional, va completa y se recupera", async () => {
-  clic("[data-a=elegir]"); await espera(200); assert.equal(docs.size, 0, "sin permiso no sube nada");
+  M.E.listo = true; M.E.borrador = null; M.guardar(); clic("[data-a=tab][data-t=hoy]"); await espera(200); assert.equal(docs.size, 0, "sin permiso no sube nada");
   M.E.cuerpo = Array.from({ length: 4000 }, (_, i) => ({ fecha: "2026-01-01", w: 80 + i / 100, u: "kg" })); clic("[data-a=copiaSi]"); await espera(80); assert.ok(docs.size >= 3, "se parte en trozos");
   const [c] = await N.copias(); assert.equal(c.id, M.E.disp); assert.equal((await N.bajar(c)).cuerpo.length, 4000);
   await M.reemplazar(M.estadoNuevo()); assert.equal(M.E.cuerpo.length, 0); await M.reemplazar(await N.bajar(c)); assert.equal(M.E.cuerpo.length, 4000);

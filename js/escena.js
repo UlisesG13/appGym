@@ -1,6 +1,7 @@
 // Motor 3D propio sobre WebGL: cuerpo con piel, equipo, sombras y cámara que se gira con el dedo.
 import { CUERPO } from "./cuerpo.js";
-import { POSES, esqueleto, NHUESOS, S, R, K, D, X, N, L } from "./poses.js";
+import { CUERPO_M } from "./cuerpo-m.js";
+import { POSES, esqueleto, hombros, NHUESOS, S, R, K, D, X, N, L } from "./poses.js";
 
 const COLORES = { acero: [0.80, 0.83, 0.90, 0.9], rojo: [0.86, 0.06, 0.13, 0.35], amar: [1.0, 0.70, 0.03, 0.35], marco: [0.035, 0.075, 0.24, 0.5], cojin: [0.02, 0.03, 0.075, 0.25], cable: [0.78, 0.84, 1.0, 0.3] };
 // Zonas de músculo en la pose neutra: [centro, radios]. Se pintan por píxel, así el borde queda limpio.
@@ -18,6 +19,9 @@ export const ZONAS = {
   aductor: [[0.045, 0.75, 0.0, 0.045, 0.13, 0.055]],
   pantorrilla: [[0.117, 0.375, -0.06, 0.07, 0.115, 0.055]],
 };
+// La figura de mujer tiene hombros más angostos: sus zonas de brazo y pecho se recorren.
+const DX = -0.022, FIG = { h: { malla: CUERPO, dx: 0 }, m: { malla: CUERPO_M, dx: DX } };
+const zonaM = (m, z) => (m === "pecho" ? [0.05, 1.388, 0.06, 0.118, 0.052, 0.085] : ["hombro", "biceps", "triceps"].includes(m) ? [z[0] + DX, ...z.slice(1)] : z);
 const LISTA = Object.entries(ZONAS).flatMap(([m, zs]) => zs.map((z) => ({ m, z }))), NZ = LISTA.length;
 
 const VS_PIEL = `attribute vec4 aP;attribute vec4 aN;attribute vec4 aJ;attribute vec4 aW;uniform mat4 uH[${NHUESOS}];uniform mat4 uVP;uniform mat4 uLuz;
@@ -37,10 +41,17 @@ float lee(vec2 u){vec4 c=texture2D(uT,u);return dot(c,vec4(1.,1./255.,1./65025.,
 float sombra(vec4 s){vec3 p=s.xyz/s.w*.5+.5;if(p.x<.01||p.x>.99||p.y<.01||p.y>.99||p.z>1.)return 1.;float r=0.;
 for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)r+=step(p.z-.0030,lee(p.xy+vec2(float(i),float(j))*uPx*1.25));return r/9.;}`;
 const FS = `precision highp float;varying vec3 vN;varying vec3 vP;varying vec3 vB;varying vec4 vS;uniform float uPx;${SOMBRA}
-uniform vec3 uDir;uniform vec3 uOjo;uniform vec4 uCol;uniform float uPiel;uniform vec3 uZc[${NZ}];uniform vec3 uZr[${NZ}];uniform float uZi[${NZ}];
+uniform vec3 uDir;uniform vec3 uOjo;uniform vec4 uCol;uniform float uPiel;uniform float uMuj;uniform vec3 uZc[${NZ}];uniform vec3 uZr[${NZ}];uniform float uZi[${NZ}];
 void main(){vec3 n=normalize(vN);vec3 v=normalize(uOjo-vP);if(dot(n,v)<-.2)n=-n;vec3 c=uCol.rgb;float br=uCol.a,em=0.;
 if(uPiel>.5){c=vec3(.80,.82,.88);br=.42;vec3 q=vec3(abs(vB.x),vB.yz);
-float s=smoothstep(.668,.672,q.y+q.x*.12-.012)*(1.-smoothstep(1.018,1.022,q.y))*step(q.x,.24);float cin=smoothstep(1.0,1.002,q.y)*s;
+float s,cin;
+if(uMuj>.5){float aa=.0025;float torso=1.-smoothstep(.150-aa,.150+aa,q.x+max(0.,q.y-1.30)*.42);
+float escote=q.z>-.01?1.372+q.x*q.x*9.:1.418+q.x*q.x*7.;float top=smoothstep(1.043,1.046,q.y)*torso*(1.-smoothstep(escote-aa,escote+aa,q.y));
+float corto=smoothstep(.610-aa,.610+aa,q.y)*(1.-smoothstep(1.043-aa,1.043+aa,q.y))*step(q.x,.24);
+s=max(top,corto);cin=max(smoothstep(1.020,1.023,q.y)*corto,smoothstep(escote-.012,escote-.010,q.y)*top);
+float pelo=smoothstep(.003,.006,q.y-1.655-.80*(q.z+.02))*smoothstep(1.55,1.58,q.y);c=mix(c,vec3(.045,.028,.05),pelo);br=mix(br,.55,pelo);
+c=mix(c,vec3(.70,.03,.08),pelo*smoothstep(.0055,.0045,abs(q.y-1.7625-(q.z+.06)*.35))*step(q.z,-.02)*step(q.x,.05));}
+else{s=smoothstep(.668,.672,q.y+q.x*.12-.012)*(1.-smoothstep(1.018,1.022,q.y))*step(q.x,.24);cin=smoothstep(1.0,1.002,q.y)*s;}
 float z=smoothstep(.098,.094,q.y);c=mix(c,vec3(.018,.035,.12),s);c=mix(c,vec3(.85,.88,.95),cin*.9);c=mix(c,vec3(.70,.03,.08),z);c=mix(c,vec3(.9),z*smoothstep(.022,.02,q.y));br=mix(br,.15,s);
 float m=0.;for(int i=0;i<${NZ};i++){float d=length((q-uZc[i])/uZr[i]);m=max(m,uZi[i]*(1.-smoothstep(.80,.98,d)));}
 c=mix(c,vec3(1.,.50,.0),m);em=m;}
@@ -93,10 +104,10 @@ export function crearMotor(lienzo, opciones = {}) {
     return { p, u };
   };
   const bufer = (t, d) => { const b = gl.createBuffer(); gl.bindBuffer(t, b); gl.bufferData(t, d, gl.STATIC_DRAW); return b; };
-  let P, cuerpo, mc, mk, piso, fbo, tex;
+  let P, mallas = {}, mc, mk, piso, fbo, tex;
   function preparar() {
     P = { piel: prog(VS_PIEL, FS), caja: prog(VS_EQ, FS), cil: prog(VS_CIL, FS), pielS: prog(VS_PIEL, FS_PROF), cajaS: prog(VS_EQ, FS_PROF), cilS: prog(VS_CIL, FS_PROF), piso: prog(VS_CIL, FS_PISO), toca: prog(VS_PIEL, FS_TOCA) };
-    const ind = b64(CUERPO.i); cuerpo = { v: bufer(gl.ARRAY_BUFFER, b64(CUERPO.v)), i: bufer(gl.ELEMENT_ARRAY_BUFFER, ind), n: ind.length / 2 };
+    mallas = {};
     const sube = (m) => { const d = []; for (let k = 0; k < m.p.length; k += 3) d.push(m.p[k], m.p[k + 1], m.p[k + 2], m.n[k], m.n[k + 1], m.n[k + 2]); return { v: bufer(gl.ARRAY_BUFFER, new Float32Array(d)), i: bufer(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(m.i)), n: m.i.length }; };
     mc = sube(mallaCaja()); mk = sube(mallaCilindro()); piso = sube(mallaCilindro(64));
     tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, TAM, TAM, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -106,11 +117,16 @@ export function crearMotor(lienzo, opciones = {}) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   preparar();
+  const cuerpoDe = (f) => { if (!mallas[f]) { const c = FIG[f].malla, ind = b64(c.i); mallas[f] = { v: bufer(gl.ARRAY_BUFFER, b64(c.v)), i: bufer(gl.ELEMENT_ARRAY_BUFFER, ind), n: ind.length / 2 }; } return mallas[f]; };
 
   const huesos = new Float32Array(NHUESOS * 16);
-  const zc = new Float32Array(LISTA.flatMap(({ z }) => z.slice(0, 3))), zr = new Float32Array(LISTA.flatMap(({ z }) => z.slice(3))), zi = new Float32Array(NZ);
-  const e = { anim: "cuerpo", zonas: {}, az: 0.3, el: 0.12, cen: [0, 0.9, 0], rad: 1, pulso: true };
+  const zc = new Float32Array(NZ * 3), zr = new Float32Array(NZ * 3), zi = new Float32Array(NZ); let zonas = [];
+  const e = { anim: "cuerpo", fig: "h", zonas: {}, az: 0.3, el: 0.12, cen: [0, 0.9, 0], rad: 1, pulso: true };
 
+  function figura(f) { // "h" o "m"
+    e.fig = f === "m" ? "m" : "h"; hombros(FIG[e.fig].dx); zonas = LISTA.map(({ m, z }) => ({ m, z: e.fig === "m" ? zonaM(m, z) : z }));
+    zonas.forEach(({ z }, i) => { zc.set(z.slice(0, 3), i * 3); zr.set(z.slice(3), i * 3); }); if (e.enc) e.enc = encuadre(e.anim);
+  }
   const puntosEq = (l) => l.flatMap((q) => (q.k ? [S(q.o, q.m), R(q.o, q.m)] : [q.a, q.b]));
   function encuadre(anim) { // caja que contiene a la persona y al equipo en todo el movimiento
     const po = POSES[anim], lo = [9, 9, 9], hi = [-9, -9, -9], mete = (p, m = 0) => { for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k] - m); hi[k] = Math.max(hi[k], p[k] + m); } };
@@ -122,6 +138,7 @@ export function crearMotor(lienzo, opciones = {}) {
     e.az = ((az ?? POSES[e.anim].v) * Math.PI) / 180; e.el = 0.14;
     LISTA.forEach(({ m }, i) => { zi[i] = zonas[m] || 0; });
   }
+  figura("h");
   function camara(w, h) {
     const f = 0.5, asp = w / h, tf = Math.tan(f / 2), c = [...e.enc.cen];
     const dist = Math.max((e.enc.alto * 0.5 + 0.1) / tf, (e.enc.ancho * 0.44 + 0.06) / (tf * asp)) + e.enc.ancho * 0.28;
@@ -154,6 +171,7 @@ export function crearMotor(lienzo, opciones = {}) {
     }
   }
   function dibujar(t, w, h, destino = null) {
+    const cuerpo = cuerpoDe(e.fig);
     const po = POSES[e.anim], sk = esqueleto(po.q(t), huesos), eq = po.eq(sk, t), cam = camara(w, h);
     const la = e.az + 0.62, dir = N([Math.sin(la) * 0.62, 1, Math.cos(la) * 0.62]), c = [e.enc.cen[0], e.enc.cen[1], e.enc.cen[2]];
     const luz = por(orto(1.75, 0.1, 8), mira(S(c, K(dir, 4)), c, [0, 0, 1]));
@@ -168,7 +186,7 @@ export function crearMotor(lienzo, opciones = {}) {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
     const comun = (u) => { gl.uniformMatrix4fv(u.uVP, false, cam.vp); gl.uniformMatrix4fv(u.uLuz, false, luz); gl.uniform1i(u.uT, 0); gl.uniform1f(u.uPx, 1 / TAM); if (u.uDir) gl.uniform3fv(u.uDir, dir); if (u.uOjo) gl.uniform3fv(u.uOjo, cam.ojo); };
     const pulso = po.ciclo || !e.pulso ? 1 : 0.86 + 0.14 * t, z2 = zi.map((v) => v * pulso);
-    gl.useProgram(P.piel.p); comun(P.piel.u); gl.uniform1f(P.piel.u.uPiel, 1); gl.uniform4f(P.piel.u.uCol, 1, 1, 1, 0.4); gl.uniform3fv(P.piel.u.uZc, zc); gl.uniform3fv(P.piel.u.uZr, zr); gl.uniform1fv(P.piel.u.uZi, z2); gl.uniformMatrix4fv(P.piel.u.uH, false, huesos);
+    gl.useProgram(P.piel.p); comun(P.piel.u); gl.uniform1f(P.piel.u.uPiel, 1); gl.uniform1f(P.piel.u.uMuj, e.fig === "m" ? 1 : 0); gl.uniform4f(P.piel.u.uCol, 1, 1, 1, 0.4); gl.uniform3fv(P.piel.u.uZc, zc); gl.uniform3fv(P.piel.u.uZr, zr); gl.uniform1fv(P.piel.u.uZi, z2); gl.uniformMatrix4fv(P.piel.u.uH, false, huesos);
     atr(cuerpo, true); gl.drawElements(gl.TRIANGLES, cuerpo.n, gl.UNSIGNED_SHORT, 0);
     objetos(eq, P.caja, P.cil, (u) => { comun(u); gl.uniform1f(u.uPiel, 0); });
     // 3. piso
@@ -179,16 +197,16 @@ export function crearMotor(lienzo, opciones = {}) {
     gl.enable(gl.CULL_FACE); gl.cullFace(gl.FRONT); gl.drawElements(gl.TRIANGLES, piso.n, gl.UNSIGNED_SHORT, 0); gl.disable(gl.CULL_FACE); gl.depthMask(true);
   }
   function tocar(px, py, w, h, t) { // músculo bajo el dedo
-    const sk = esqueleto(POSES[e.anim].q(t), huesos), cam = camara(w, h); void sk;
+    const sk = esqueleto(POSES[e.anim].q(t), huesos), cam = camara(w, h), cuerpo = cuerpoDe(e.fig); void sk;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.useProgram(P.toca.p); gl.uniformMatrix4fv(P.toca.u.uVP, false, cam.vp); gl.uniformMatrix4fv(P.toca.u.uH, false, huesos); atr(cuerpo, true); gl.drawElements(gl.TRIANGLES, cuerpo.n, gl.UNSIGNED_SHORT, 0);
     const b = new Uint8Array(4); gl.readPixels(Math.round(px), Math.round(h - py), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b);
     if (!b[3]) return null;
     const p = [Math.abs((b[0] / 255) * 1.9 - 0.95), (b[1] / 255) * 2 - 0.1, (b[2] / 255) * 0.6 - 0.3]; let mejor = null, d0 = 1.45;
-    for (const { m, z } of LISTA) { const d = Math.hypot((p[0] - z[0]) / z[3], (p[1] - z[1]) / z[4], (p[2] - z[2]) / z[5]); if (d < d0) { d0 = d; mejor = m; } }
+    for (const { m, z } of zonas) { const d = Math.hypot((p[0] - z[0]) / z[3], (p[1] - z[1]) / z[4], (p[2] - z[2]) / z[5]); if (d < d0) { d0 = d; mejor = m; } }
     return mejor;
   }
-  return { e, gl, poner, dibujar, tocar, preparar };
+  return { e, gl, poner, figura, dibujar, tocar, preparar };
 }
 const suave = (x) => (1 - Math.cos(Math.PI * x)) / 2;
 export function avance(anim, ms) { // sube en 1.1 s, aprieta, baja más lento y descansa
